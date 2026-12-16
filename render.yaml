@@ -1,0 +1,13 @@
+# Render "Blueprint" config -- https://render.com/docs/blueprint-spec
+# Connect this repo on Render (New -> Blueprint), it reads this file and sets
+# up the service below. See 5_deployment/guides/DEPLOY_CLOUD.md for the full walkthrough.
+services:
+  - type: web
+    name: coffee-bean-grading
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter  # cheapest always-on plan; "free" spins down when idle (~30s cold start on the next request, and model loading adds a few more seconds on top)
+    healthCheckPath: /health
+    envVars:
+      - key: API_ACCESS_KEY
+        generateValue: true  # Render generates and stores a random secret -- view it in the service's Environment tab after first deploy

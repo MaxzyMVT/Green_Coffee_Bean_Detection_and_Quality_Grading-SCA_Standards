@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Data & training artifacts (large, regenerable -- not meant for git history)
+data/*
+!data/.gitkeep
+reports/*
+!reports/.gitkeep
+yolo26n.pt
+
+# Weights and training runs. Tracked: what the app loads (artifacts/models/live) and the
+# default starting checkpoint for fine-tuning.
+artifacts/*
+!artifacts/README.md
+!artifacts/models/
+artifacts/models/*
+!artifacts/models/live/
+!artifacts/models/detector/
+artifacts/models/detector/*
+!artifacts/models/detector/one_class/
+artifacts/models/detector/one_class/*
+!artifacts/models/detector/one_class/yolov8n_optiong_realfactory_v4_best.pt
+!artifacts/models/classifier/
+artifacts/models/classifier/*
+!artifacts/models/classifier/mobilenetv3_small_classes.json
+
+
+# Local run logs
+*.log
+*_log.txt
+finetune_*.txt
+tune_*.log
+tune_*.txt
+
+# Tool-local state, not project content
+.impeccable/
+*.data
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.api_access_key
+scratch_docx/
+dist/
+
+# Outputs written next to notebooks on re-run
+3_training/**/runs/
+4_evaluation/**/runs/

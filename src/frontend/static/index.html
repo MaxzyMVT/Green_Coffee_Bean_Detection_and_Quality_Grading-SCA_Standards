@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coffee Bean Grading (local dev)</title>
+<style>
+  :root {
+    --color-bg: #ffffff;
+    --color-ink: #1a1a1a;
+    --color-muted: #555555;
+    --color-border: #d8d8d8;
+    --color-tile-bg: #f5f5f5;
+    --color-accent: #166534;
+    --color-accent-bg-hover: #14562c;
+    --color-good: #166534;
+    --color-bad: #b91c1c;
+    --color-disabled-bg: #e0e0e0;
+    --color-disabled-fg: #4d4d4d;
+    --color-focus: #1d4ed8;
+    --radius: 8px;
+    color-scheme: light;
+    /* Type scale: 5 deliberately distinct steps, ~1.15-1.25 ratio between
+       adjacent steps. Replaces an earlier soup of 9 near-identical sizes
+       (12-16px) that read as visually flat. Named --fs-* (not --text-*) so
+       automated linters that pattern-match Tailwind's text-lg/text-xl utility
+       classes don't false-positive on these custom-property names. */
+    --fs-xs: 0.75rem;    /* 12px -- micro labels, legend, hints */
+    --fs-sm: 0.875rem;   /* 14px -- secondary body text */
+    --fs-base: 1rem;     /* 16px -- base UI text, buttons */
+    --fs-md: 1.25rem;    /* 20px -- secondary stat numbers */
+    --fs-lg: 1.625rem;   /* 26px -- h1 */
+    --fs-xl: 2rem;       /* 32px -- hero stat number (total beans) */
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", sans-serif;
+    max-width: 900px; margin: 2rem auto; padding: 0 1rem;
+    color: var(--color-ink); background: var(--color-bg);
+  }
+  h1 { font-size: var(--fs-lg); margin-bottom: 0.3rem; }
+  .note { color: var(--color-muted); font-size: var(--fs-sm); margin-bottom: 1rem; line-height: 1.5; }
+  .note button.link { background: none; border: none; padding: 0; color: var(--color-focus); text-decoration: underline; font-size: inherit; cursor: pointer; }
+
+  #helpPanel {
+    display: none; background: var(--color-tile-bg); border-radius: var(--radius);
+    padding: 1rem 1.2rem; margin-bottom: 1rem; font-size: var(--fs-sm); line-height: 1.6;
+  }
+  #helpPanel.open { display: block; }
+  #helpPanel h2 { font-size: var(--fs-base); font-weight: 700; margin: 0 0 0.5rem; }
+  #helpPanel ul { margin: 0.3rem 0; padding-left: 1.2rem; }
+
+  #dropzone {
+    border: 2px dashed #999; border-radius: var(--radius); padding: 2rem;
+    text-align: center; cursor: pointer; margin-bottom: 1rem;
+    transition: border-color 150ms ease-out, background-color 150ms ease-out;
+  }
+  #dropzone.drag { border-color: var(--color-accent); background: #f0fff5; }
+  #dropzone:focus-visible, .thumb:focus-visible, button:focus-visible, .legend-swatch:focus-visible, tbody tr:focus-visible {
+    outline: 3px solid var(--color-focus); outline-offset: 2px;
+  }
+  #dropzone[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
+  #dropzone p { margin: 0 0 0.25rem; }
+  #dropzone .hint { font-size: var(--fs-xs); color: var(--color-muted); }
+
+  #fileList { margin-bottom: 1rem; }
+  #fileListSummary { font-size: var(--fs-sm); color: var(--color-muted); margin-bottom: 0.4rem; }
+
+  .actions { display: flex; align-items: center; gap: 0.75rem; }
+  button {
+    background: var(--color-accent); color: white; border: none;
+    padding: 0.6rem 1.4rem; border-radius: 6px; font-size: var(--fs-base); cursor: pointer;
+    transition: background-color 150ms ease-out;
+  }
+  button:hover:not(:disabled) { background: var(--color-accent-bg-hover); }
+  button:disabled { background: var(--color-disabled-bg); color: var(--color-disabled-fg); cursor: not-allowed; }
+  button.secondary { background: transparent; color: var(--color-muted); border: 1px solid var(--color-border); }
+  button.secondary:hover:not(:disabled) { background: var(--color-tile-bg); color: var(--color-ink); }
+
+  #progressWrap { display: none; align-items: center; gap: 0.75rem; margin: 1rem 0; }
+  #progressWrap.active { display: flex; }
+  #progressBar { flex: 1; height: 8px; border-radius: 4px; background: var(--color-tile-bg); overflow: hidden; }
+  #progressBar .fill {
+    height: 100%; width: 40%; background: var(--color-accent); border-radius: 4px;
+    animation: indeterminate 1.2s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) { #progressBar .fill { animation: none; width: 100%; opacity: 0.6; } }
+  @keyframes indeterminate {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(250%); }
+  }
+
+  #status { margin: 0.75rem 0; font-size: var(--fs-sm); }
+  #status.error { color: var(--color-bad); }
+  #status.success { color: var(--color-good); }
+
+  table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: var(--fs-sm); }
+  th, td { border: 1px solid var(--color-border); padding: 0.4rem 0.6rem; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: var(--color-tile-bg); }
+  td.error-cell { text-align: left; color: var(--color-bad); }
+
+  .summary-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin: 1rem 0; }
+  .summary-box .tile { background: var(--color-tile-bg); border-radius: var(--radius); padding: 0.9rem 1.1rem; }
+  .summary-box .tile.primary { background: #ecfdf3; border: 1px solid #bbf0cf; }
+  .summary-box .big { font-size: var(--fs-md); font-weight: 600; line-height: 1.2; }
+  .summary-box .tile.primary .big { font-size: var(--fs-xl); color: var(--color-good); }
+  .summary-box .label { font-size: var(--fs-xs); color: var(--color-muted); margin-top: 0.15rem; }
+  .good { color: var(--color-good); }
+  .bad { color: var(--color-bad); }
+
+  #legend { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.8rem 0; font-size: var(--fs-xs); }
+  .legend-swatch { position: relative; display: inline-flex; align-items: center; gap: 0.35rem; cursor: help; }
+  .legend-swatch .dot { width: 0.8rem; height: 0.8rem; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  /* Visible tooltip on hover AND keyboard focus -- native `title` only shows on
+     mouse hover, leaving keyboard-only sighted users with no visible affordance. */
+  .legend-swatch::after {
+    content: attr(data-tip);
+    position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    background: var(--color-ink); color: white; padding: 0.35rem 0.6rem; border-radius: 6px;
+    font-size: var(--fs-xs); white-space: normal; width: max-content; max-width: 220px;
+    opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; z-index: 10;
+  }
+  .legend-swatch:hover::after, .legend-swatch:focus-visible::after { opacity: 1; }
+
+  .file-chip {
+    display: inline-flex; align-items: center; gap: 0.4rem; background: var(--color-tile-bg);
+    border-radius: 999px; padding: 0.25rem 0.4rem 0.25rem 0.7rem; margin: 0.15rem 0.3rem 0.15rem 0;
+    font-size: var(--fs-xs);
+  }
+  .file-chip button {
+    background: transparent; color: var(--color-muted); border: none; padding: 0 0.3rem;
+    font-size: var(--fs-sm); line-height: 1; border-radius: 50%; cursor: pointer;
+  }
+  .file-chip button:hover { background: var(--color-disabled-bg); color: var(--color-ink); }
+
+  .annotated-img { max-width: 100%; border-radius: var(--radius); margin-top: 0.5rem; border: 1px solid var(--color-border); display: block; }
+  .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 4px; cursor: pointer; border: 1px solid var(--color-border); }
+
+  #carousel { border: 1px solid var(--color-border); border-radius: var(--radius); padding: 1rem 1.1rem; margin: 1.25rem 0 1rem; }
+  .carousel-header { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.6rem; }
+  .carousel-nav { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
+  .carousel-nav button.icon-btn {
+    width: 2.25rem; height: 2.25rem; padding: 0; border-radius: 50%;
+    font-size: 1.3rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .carousel-title { min-width: 0; flex: 1; }
+  .carousel-filename { font-weight: 600; font-size: var(--fs-base); overflow-wrap: anywhere; }
+  .carousel-counter { font-size: var(--fs-sm); color: var(--color-muted); white-space: nowrap; }
+
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--color-tile-bg); }
+  tr.current-row, tr.current-row:hover { background: #ecfdf3; }
+  tr.current-row td:first-child { box-shadow: inset 3px 0 0 var(--color-accent); }
+
+  .empty-note { background: var(--color-tile-bg); border-radius: var(--radius); padding: 1rem 1.2rem; font-size: var(--fs-sm); margin-top: 1rem; }
+  .empty-note strong { display: block; margin-bottom: 0.25rem; }
+
+  #statusBar { font-size: var(--fs-sm); margin-bottom: 0.6rem; }
+  #deviceStatus { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--color-muted); }
+  #deviceStatus::before {
+    content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--color-disabled-bg); flex-shrink: 0;
+  }
+  #deviceStatus.online::before { background: var(--color-good); }
+  #deviceStatus.offline::before { background: var(--color-bad); }
+  #deviceStatus.offline { color: var(--color-bad); }
+
+  #accessKeyRow {
+    display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+    font-size: var(--fs-sm); margin-bottom: 1rem; padding: 0.6rem 0.8rem;
+    background: var(--color-tile-bg); border-radius: var(--radius);
+  }
+  #accessKeyRow label { color: var(--color-muted); flex-shrink: 0; }
+  #accessKeyInput {
+    flex: 1; min-width: 160px; padding: 0.4rem 0.6rem; border: 1px solid var(--color-border);
+    border-radius: 6px; font-size: var(--fs-sm); font-family: inherit;
+  }
+  #accessKeyRow button { padding: 0.4rem 1rem; font-size: var(--fs-sm); }
+  #accessKeyState { color: var(--color-muted); font-size: var(--fs-xs); }
+  #accessKeyState.saved { color: var(--color-good); }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+</style>
+</head>
+<body>
+  <h1>Coffee Bean Grading</h1>
+  <p class="note">
+    Simulation only, not the production system.
+    <button type="button" class="link" id="helpToggle" aria-expanded="false" aria-controls="helpPanel">What does this do?</button>
+  </p>
+
+  <div id="statusBar">
+    <span id="deviceStatus" aria-live="polite">Checking backend&hellip;</span>
+  </div>
+  <div id="accessKeyRow">
+    <label for="accessKeyInput">Access key</label>
+    <input type="password" id="accessKeyInput" autocomplete="off" placeholder="paste the key you were given">
+    <button type="button" id="accessKeySave" class="secondary">Save</button>
+    <span id="accessKeyState" class="hint"></span>
+  </div>
+
+  <div id="helpPanel">
+    <h2>How this works</h2>
+    <ul>
+      <li>Upload one image, several images, or a single <code>.zip</code> of images &mdash; a photo of coffee beans spread on a tray.</li>
+      <li>The pipeline detects each individual bean, then grades it into a defect category (17 possible, shown in the color legend after a run).</li>
+      <li><strong>Good</strong> = no defect. <strong>Bad</strong> = any of the other 16 categories, including foreign matter (stones, sticks).</li>
+      <li>Full field/schema reference: <code>5_deployment/guides/API.md</code> in the project repo.</li>
+    </ul>
+  </div>
+
+  <div id="dropzone" role="button" tabindex="0" aria-label="Choose or drop coffee bean image files, or a zip archive of images">
+    <p>Drop image(s) or a .zip here, or click to choose files</p>
+    <p class="hint">Press Enter or Space to open the file picker &middot; JPG, PNG, BMP, or .zip &middot; up to 200 images</p>
+    <input type="file" id="fileInput" multiple accept="image/*,.heic,.heif,.zip" class="sr-only" tabindex="-1" aria-hidden="true">
+  </div>
+  <div id="fileListSummary" aria-live="polite"></div>
+  <div id="fileList"></div>
+
+  <div class="actions">
+    <button id="submitBtn" disabled>Analyze</button>
+    <button id="cancelBtn" class="secondary" style="display:none">Cancel</button>
+  </div>
+
+  <div id="progressWrap" role="status" aria-live="polite">
+    <div id="progressBar"><div class="fill"></div></div>
+    <span id="progressLabel">Running inference&hellip;</span>
+  </div>
+
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="results"></div>
+
+<script>
+// Relative -- this page is served by the same FastAPI app it calls (see
+// StaticFiles mount in src/backend/main.py), so same origin, no CORS needed.
+const API_BASE = "";
+const MAX_FILES = 200;
+const ACCESS_KEY_STORAGE = "coffee_bean_access_key";
+
+const accessKeyInput = document.getElementById("accessKeyInput");
+const accessKeySave = document.getElementById("accessKeySave");
+const accessKeyState = document.getElementById("accessKeyState");
+const deviceStatusEl = document.getElementById("deviceStatus");
+
+function getAccessKey() {
+  return localStorage.getItem(ACCESS_KEY_STORAGE) || "";
+}
+function setAccessKeyState() {
+  const has = !!getAccessKey();
+  accessKeyState.textContent = has ? "Saved" : "Not set -- predictions will be rejected until you save one";
+  accessKeyState.className = has ? "saved" : "";
+}
+try {
+  accessKeyInput.value = getAccessKey();
+} catch (e) { /* localStorage unavailable (private mode, etc.) -- input just starts empty */ }
+setAccessKeyState();
+accessKeySave.addEventListener("click", () => {
+  try {
+    localStorage.setItem(ACCESS_KEY_STORAGE, accessKeyInput.value.trim());
+  } catch (e) { /* ignore -- key just won't persist across reloads */ }
+  setAccessKeyState();
+});
+
+async function refreshDeviceStatus() {
+  try {
+    const resp = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(5000) });
+    if (!resp.ok) throw new Error("bad status");
+    const data = await resp.json();
+    let text = data.device_type === "cuda" ? `GPU (${data.gpu_name})` : data.device_type === "mps" ? "GPU (Apple Silicon)" : "CPU";
+    if (data.gpu_memory_used_gb !== undefined) text += ` &middot; ${data.gpu_memory_used_gb}/${data.gpu_memory_total_gb} GB VRAM`;
+    deviceStatusEl.innerHTML = `Backend online &middot; ${text}`;
+    deviceStatusEl.className = "online";
+  } catch (e) {
+    deviceStatusEl.textContent = "Backend unreachable -- check the server is running.";
+    deviceStatusEl.className = "offline";
+  }
+}
+refreshDeviceStatus();
+setInterval(refreshDeviceStatus, 20000);
+
+// Mirrors src/backend/inference.py's BINARY_COLORS_BGR (converted BGR->RGB hex) so the
+// legend matches the colors actually drawn on the annotated image server-side.
+// Binary only -- good vs bad, not the 17-way sca_category.
+const CLASS_COLORS = {
+  good: "#166534",
+  bad: "#B91C1C",
+};
+
+const CLASS_DESCRIPTIONS = {
+  good: "No defect. Meets specialty grade.",
+  bad: "Has a defect (Category 1 or 2) or is foreign matter -- see the per-image detections for the specific category.",
+};
+
+function legendHtml(classesPresent) {
+  const classes = [...classesPresent].sort();
+  return `<div id="legend">` + classes.map(c =>
+    `<span class="legend-swatch" tabindex="0" data-tip="${CLASS_DESCRIPTIONS[c] || ""}">` +
+    `<span class="dot" style="background:${CLASS_COLORS[c] || "#888"}"></span>${c === "good" ? "Good" : "Bad"}</span>`
+  ).join("") + `</div>`;
+}
+
+function classesIn(detections) {
+  return new Set((detections || []).map(d => d.binary_label));
+}
+
+const helpToggle = document.getElementById("helpToggle");
+const helpPanel = document.getElementById("helpPanel");
+helpToggle.addEventListener("click", () => {
+  const open = helpPanel.classList.toggle("open");
+  helpToggle.setAttribute("aria-expanded", String(open));
+  helpToggle.textContent = open ? "Hide help" : "What does this do?";
+});
+
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("fileInput");
+const fileListEl = document.getElementById("fileList");
+const fileListSummaryEl = document.getElementById("fileListSummary");
+const submitBtn = document.getElementById("submitBtn");
+const cancelBtn = document.getElementById("cancelBtn");
+const progressWrap = document.getElementById("progressWrap");
+const statusEl = document.getElementById("status");
+const resultsEl = document.getElementById("results");
+
+let selectedFiles = [];
+let inFlightController = null;
+
+function dropzoneEnabled() { return dropzone.getAttribute("aria-disabled") !== "true"; }
+
+dropzone.addEventListener("click", () => { if (dropzoneEnabled()) fileInput.click(); });
+dropzone.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && dropzoneEnabled()) {
+    e.preventDefault();
+    fileInput.click();
+  }
+});
+dropzone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  if (dropzoneEnabled()) dropzone.classList.add("drag");
+});
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("drag");
+  if (dropzoneEnabled()) addFiles(e.dataTransfer.files);
+});
+fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
+
+const ACCEPTED_EXT = [".jpg", ".jpeg", ".png", ".bmp", ".heic", ".heif", ".zip"];
+
+function addFiles(fileListObj) {
+  const incoming = Array.from(fileListObj);
+  const rejected = incoming.filter(f => !ACCEPTED_EXT.some(ext => f.name.toLowerCase().endsWith(ext)));
+  const accepted = incoming.filter(f => ACCEPTED_EXT.some(ext => f.name.toLowerCase().endsWith(ext)));
+
+  const existingNames = new Set(selectedFiles.map(f => f.name + f.size));
+  const deduped = accepted.filter(f => !existingNames.has(f.name + f.size));
+  const combined = [...selectedFiles, ...deduped];
+
+  let overflowCount = 0;
+  if (combined.length > MAX_FILES) {
+    overflowCount = combined.length - MAX_FILES;
+    selectedFiles = combined.slice(0, MAX_FILES);
+  } else {
+    selectedFiles = combined;
+  }
+
+  const notes = [];
+  if (rejected.length) notes.push(`${rejected.length} file(s) skipped (unsupported type): ${rejected.map(f => f.name).join(", ")}`);
+  if (overflowCount) notes.push(`${overflowCount} file(s) skipped: over the ${MAX_FILES}-file limit`);
+  fileListSummaryEl.textContent = notes.join(" -- ");
+
+  renderFileChips();
+  submitBtn.disabled = selectedFiles.length === 0;
+}
+
+function removeFile(index) {
+  selectedFiles.splice(index, 1);
+  renderFileChips();
+  submitBtn.disabled = selectedFiles.length === 0;
+}
+
+function renderFileChips() {
+  if (!selectedFiles.length) {
+    fileListEl.innerHTML = "";
+    return;
+  }
+  fileListEl.innerHTML = `<span class="fs-count" style="font-size:var(--fs-sm);color:var(--color-muted)">${selectedFiles.length} file(s) selected:</span> ` +
+    selectedFiles.map((f, i) =>
+      `<span class="file-chip">${f.name}<button type="button" data-idx="${i}" aria-label="Remove ${f.name}" title="Remove">&times;</button></span>`
+    ).join("");
+}
+
+fileListEl.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-idx]");
+  if (btn && dropzoneEnabled()) removeFile(Number(btn.dataset.idx));
+});
+
+function setBusy(busy) {
+  submitBtn.disabled = busy || selectedFiles.length === 0;
+  cancelBtn.style.display = busy ? "inline-block" : "none";
+  dropzone.setAttribute("aria-disabled", String(busy));
+  dropzone.tabIndex = busy ? -1 : 0;
+  progressWrap.classList.toggle("active", busy);
+}
+
+cancelBtn.addEventListener("click", () => {
+  if (inFlightController) inFlightController.abort();
+});
+
+submitBtn.addEventListener("click", async () => {
+  setBusy(true);
+  statusEl.textContent = "";
+  statusEl.className = "";
+  statusEl.setAttribute("aria-live", "polite");
+  resultsEl.innerHTML = "";
+  inFlightController = new AbortController();
+
+  try {
+    let response;
+    const opts = { method: "POST", signal: inFlightController.signal, headers: { "X-Api-Key": getAccessKey() } };
+    if (selectedFiles.length === 1) {
+      const isZip = selectedFiles[0].name.toLowerCase().endsWith(".zip");
+      const form = new FormData();
+      if (isZip) {
+        form.append("files", selectedFiles[0]);
+        response = await fetch(`${API_BASE}/predict/batch`, { ...opts, body: form });
+      } else {
+        form.append("file", selectedFiles[0]);
+        response = await fetch(`${API_BASE}/predict`, { ...opts, body: form });
+      }
+    } else {
+      const form = new FormData();
+      selectedFiles.forEach(f => form.append("files", f));
+      response = await fetch(`${API_BASE}/predict/batch`, { ...opts, body: form });
+    }
+
+    const data = await response.json();
+    if (response.status === 401) {
+      accessKeyInput.focus();
+      throw new Error("__unauthorized__");
+    }
+    if (response.status === 429) {
+      const detail = data.detail || {};
+      throw new Error(detail.message || "Too many requests -- slow down and try again shortly.");
+    }
+    if (!response.ok) {
+      const detail = data.detail || {};
+      throw new Error(detail.message || detail.error || "Request failed.");
+    }
+    render(data, selectedFiles.length === 1 && !selectedFiles[0].name.toLowerCase().endsWith(".zip"));
+    statusEl.textContent = "Done.";
+    statusEl.className = "success";
+  } catch (err) {
+    if (err.name === "AbortError") {
+      statusEl.textContent = "Cancelled.";
+      statusEl.className = "";
+    } else {
+      const hint = err.message === "__unauthorized__"
+        ? "Missing or invalid access key -- enter it above and save, then try again."
+        : err.message === "Failed to fetch"
+        ? "Can't reach the API. Check that the backend is running and reachable."
+        : err.message;
+      statusEl.setAttribute("aria-live", "assertive");
+      statusEl.textContent = "Something went wrong: " + hint;
+      statusEl.className = "error";
+    }
+  } finally {
+    inFlightController = null;
+    setBusy(false);
+  }
+});
+
+function render(data, isSingle) {
+  if (isSingle) {
+    if (data.bean_count === 0) {
+      resultsEl.innerHTML = `<div class="empty-note"><strong>No beans detected.</strong>` +
+        `This can happen with a blurry photo, poor lighting, or beans too small/sparse in frame -- or if the photo isn't a bean tray at all. Try a closer, well-lit, top-down shot.</div>`;
+      return;
+    }
+    let html = summaryBox(data.bean_count, data.good_count, data.bad_count, data.good_bad_ratio, data.good_percentage);
+    if (data.annotated_image_base64) {
+      html += legendHtml(classesIn(data.detections));
+      html += `<img class="annotated-img" src="data:image/jpeg;base64,${data.annotated_image_base64}" alt="Annotated ${data.filename}: ${data.bean_count} beans detected, boxes colored by defect category">`;
+    }
+    resultsEl.innerHTML = html;
+    return;
+  }
+
+  const s = data.summary;
+  const allClasses = new Set();
+  data.results.forEach(r => classesIn(r.detections).forEach(c => allClasses.add(c)));
+
+  let html = summaryBox(s.total_beans, s.total_good, s.total_bad, s.overall_good_bad_ratio, s.overall_good_percentage);
+  html += `<p class="note">${s.images_ok}/${s.total_images} images processed OK${s.images_failed ? `, ${s.images_failed} failed` : ""}.</p>`;
+  if (allClasses.size) html += legendHtml(allClasses);
+  html += `<div id="carousel"></div>`;
+  html += "<table><thead><tr><th>File</th><th>Preview</th><th>Beans</th><th>Good</th><th>Bad</th><th>Ratio</th></tr></thead><tbody>";
+  data.results.forEach((r, i) => {
+    const rowAttrs = `data-idx="${i}" tabindex="0" role="button" aria-label="View ${r.filename} full size"`;
+    if (r.bean_count === undefined) {
+      html += `<tr ${rowAttrs}><td>${r.filename}</td><td colspan="5" class="error-cell">${r.message || r.error || "Failed to process this file."}</td></tr>`;
+    } else if (r.bean_count === 0) {
+      html += `<tr ${rowAttrs}><td>${r.filename}</td><td colspan="5" class="error-cell" style="color:var(--color-muted)">No beans detected.</td></tr>`;
+    } else {
+      const src = r.annotated_image_base64 ? `data:image/jpeg;base64,${r.annotated_image_base64}` : "";
+      const thumb = src
+        ? `<img class="thumb" src="${src}" alt="Annotated ${r.filename}, click to view full size" title="Click to view full size">`
+        : "&mdash;";
+      html += `<tr ${rowAttrs}><td>${r.filename}</td><td>${thumb}</td><td>${r.bean_count}</td><td class="good">${r.good_count}</td><td class="bad">${r.bad_count}</td><td>${r.good_bad_ratio === null ? "&mdash;" : r.good_bad_ratio.toFixed(2)}</td></tr>`;
+    }
+  });
+  html += "</tbody></table>";
+  resultsEl.innerHTML = html;
+
+  batchResults = data.results;
+  goToImage(0);
+}
+
+let batchResults = [];
+let carouselIdx = 0;
+
+function goToImage(idx) {
+  if (!batchResults.length) return;
+  carouselIdx = ((idx % batchResults.length) + batchResults.length) % batchResults.length;
+  renderCarousel();
+  const row = resultsEl.querySelector(`tr[data-idx="${carouselIdx}"]`);
+  resultsEl.querySelectorAll("tr.current-row").forEach(el => el.classList.remove("current-row"));
+  if (row) row.classList.add("current-row");
+}
+
+function renderCarousel() {
+  const carouselEl = document.getElementById("carousel");
+  if (!carouselEl || !batchResults.length) return;
+  const r = batchResults[carouselIdx];
+  const n = batchResults.length;
+
+  let body;
+  if (r.bean_count === undefined) {
+    body = `<div class="empty-note"><strong>Failed to process this file.</strong>${r.message || r.error || ""}</div>`;
+  } else if (r.bean_count === 0) {
+    body = `<div class="empty-note"><strong>No beans detected.</strong>` +
+      `This can happen with a blurry photo, poor lighting, or beans too small/sparse in frame -- or if the photo isn't a bean tray at all. Try a closer, well-lit, top-down shot.</div>`;
+  } else {
+    body = summaryBox(r.bean_count, r.good_count, r.bad_count, r.good_bad_ratio, r.good_percentage);
+    if (r.annotated_image_base64) {
+      body += `<img class="annotated-img" src="data:image/jpeg;base64,${r.annotated_image_base64}" alt="Annotated ${r.filename}: ${r.bean_count} beans detected, boxes colored good/bad">`;
+    }
+  }
+
+  carouselEl.innerHTML = `
+    <div class="carousel-header">
+      <div class="carousel-nav">
+        <button type="button" class="icon-btn" id="carouselPrev" aria-label="Previous image" ${n < 2 ? "disabled" : ""}>&#8249;</button>
+        <span class="carousel-counter">${carouselIdx + 1} of ${n}</span>
+        <button type="button" class="icon-btn" id="carouselNext" aria-label="Next image" ${n < 2 ? "disabled" : ""}>&#8250;</button>
+      </div>
+      <div class="carousel-title"><div class="carousel-filename">${r.filename}</div></div>
+    </div>
+    ${body}
+  `;
+  document.getElementById("carouselPrev").addEventListener("click", () => goToImage(carouselIdx - 1));
+  document.getElementById("carouselNext").addEventListener("click", () => goToImage(carouselIdx + 1));
+}
+
+resultsEl.addEventListener("click", (e) => {
+  const row = e.target.closest("tr[data-idx]");
+  if (row) goToImage(Number(row.dataset.idx));
+});
+resultsEl.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const row = e.target.closest("tr[data-idx]");
+  if (row) {
+    e.preventDefault();
+    goToImage(Number(row.dataset.idx));
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (!batchResults.length || !document.getElementById("carousel")) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
+  if (e.key === "ArrowLeft") goToImage(carouselIdx - 1);
+  else if (e.key === "ArrowRight") goToImage(carouselIdx + 1);
+});
+
+function summaryBox(beans, good, bad, ratio, pct) {
+  return `<div class="summary-box">
+    <div class="tile primary"><div class="big">${beans}</div><div class="label">total beans</div></div>
+    <div class="tile"><div class="big good">${good}</div><div class="label">good</div></div>
+    <div class="tile"><div class="big bad">${bad}</div><div class="label">bad</div></div>
+    <div class="tile"><div class="big">${ratio === null || ratio === undefined ? "&mdash;" : ratio.toFixed(2)}</div><div class="label">good:bad ratio</div></div>
+    <div class="tile"><div class="big">${pct === null || pct === undefined ? "&mdash;" : pct.toFixed(1) + "%"}</div><div class="label">good %</div></div>
+  </div>`;
+}
+</script>
+</body>
+</html>

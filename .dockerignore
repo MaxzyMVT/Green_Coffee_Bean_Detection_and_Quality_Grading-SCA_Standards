@@ -1,0 +1,31 @@
+# Keep the deploy image to just what's needed to serve predictions --
+# training data, notebooks, and experiment history don't belong in a runtime
+# image (see Dockerfile's COPY list for what actually goes in).
+.git
+.github
+data/
+1_planning/
+2_data/
+3_training/
+4_evaluation/
+5_deployment/
+lib/
+reports/
+*.md
+*.log
+finetune_*.txt
+tune_*.log
+tune_*.txt
+.impeccable/
+__pycache__/
+*.pyc
+.venv/
+venv/
+yolo26n.pt
+.api_access_key
+
+# Weights: only artifacts/models/live ships with the image.
+artifacts/*
+!artifacts/models
+artifacts/models/*
+!artifacts/models/live
