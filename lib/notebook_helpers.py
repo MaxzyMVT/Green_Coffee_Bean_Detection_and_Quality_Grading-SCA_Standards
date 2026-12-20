@@ -48,7 +48,13 @@ def setup() -> None:
         shell = None
     if shell is not None:
         shell.set_custom_exc((Exception,), _on_error)
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))  # for `from src.backend... import`
     print(f"project root: {ROOT}")
+    try:
+        import pandas  # noqa: F401  -- must load before torch, or the kernel can crash on Windows
+    except ImportError:
+        pass
     try:
         import torch
         gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none (CPU only)"
@@ -216,6 +222,9 @@ def diagnose(exc: BaseException) -> tuple[str, str]:
 
     if isinstance(exc, ModuleNotFoundError):
         name = (exc.name or "").split(".")[0]
+        if (ROOT / name).is_dir() or (ROOT / "lib" / f"{name}.py").exists():
+            return (f"'{name}' is code from this project, but Python cannot find it.",
+                    "Run the notebook's first cell (it sets the import path), then run this cell again.")
         return (f"Python package '{name}' is not installed in this kernel.",
                 f"Run in a cell:  %pip install {_PIP_NAMES.get(name, name)}   then restart the kernel.")
     if "out of memory" in low:
